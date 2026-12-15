@@ -190,6 +190,54 @@ function isQuadLike(quad: any): boolean {
 		&& (!quad?.graph || isRdfJsTerm(quad.graph));
 }
 
+function scopeShapeBlankNodes(shapes: any[], dataQuads: any[]): any[] {
+	const scopeIndexes = new Map<string, number>();
+	const blankNodesByScope = new Map<string, Map<string, any>>();
+	const dataQuadSet = new Set(dataQuads);
+	const sharedScopes = new Set(
+		shapes
+			.filter(shape => shape.quads.some((quad: any) => dataQuadSet.has(quad)))
+			.map(shape => shape.sourceUri ?? 'unscoped-shapes'),
+	);
+	return shapes.flatMap((shape) => {
+		// Blank-node labels are local to a source document. All shape closures
+		// from one file share a scope, while equal labels from different files do not.
+		const scope = shape.sourceUri ?? 'unscoped-shapes';
+		if (sharedScopes.has(scope)) {return shape.quads;}
+		if (!scopeIndexes.has(scope)) {scopeIndexes.set(scope, scopeIndexes.size);}
+		let blankNodes = blankNodesByScope.get(scope);
+		if (!blankNodes) {
+			blankNodes = new Map();
+			blankNodesByScope.set(scope, blankNodes);
+		}
+		const mapTerm = (term: any): any => {
+			if (term?.termType === 'BlankNode') {
+				let mapped = blankNodes!.get(term.value);
+				if (!mapped) {
+					mapped = rdfDataModel.blankNode(`shape_${scopeIndexes.get(scope)}_${blankNodes!.size}`);
+					blankNodes!.set(term.value, mapped);
+				}
+				return mapped;
+			}
+			if (term?.termType === 'Quad') {
+				return rdfDataModel.quad(
+					mapTerm(term.subject),
+					mapTerm(term.predicate),
+					mapTerm(term.object),
+					mapTerm(term.graph),
+				);
+			}
+			return term;
+		};
+		return shape.quads.map((quad: any) => rdfDataModel.quad(
+			mapTerm(quad.subject),
+			mapTerm(quad.predicate),
+			mapTerm(quad.object),
+			mapTerm(quad.graph),
+		));
+	});
+}
+
 export class ShaclValidator {
 	constructor(private shapeManager: ShapeManager) {}
 
@@ -202,7 +250,7 @@ export class ShaclValidator {
 			return diagnostics;
 		}
 
-		const shapeQuads = selectedShapes.flatMap(shape => shape.quads).filter(isQuadLike);
+		const shapeQuads = scopeShapeBlankNodes(selectedShapes, dataGraph.quads ?? []).filter(isQuadLike);
 		if (shapeQuads.length === 0) {
 			return diagnostics;
 		}

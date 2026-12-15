@@ -68,6 +68,14 @@ describe('FilterQuads RDF-term matching', () => {
 		expect(FilterQuads.apply([item], ['_:shared'], [], ['_:target'], {})).toEqual([item]);
 	});
 
+	it('distinguishes blank-node filters from named-node filters with the same lexical value', () => {
+		const blank = quad(blankNode('shared'), namedNode('urn:predicate'), blankNode('target'));
+		const named = quad(namedNode('shared'), namedNode('urn:predicate'), namedNode('target'));
+
+		expect(FilterQuads.apply([blank, named], ['_:shared'], [], ['_:target'], {})).toEqual([blank]);
+		expect(FilterQuads.apply([blank, named], ['<shared>'], [], ['<target>'], {})).toEqual([named]);
+	});
+
 	it('serializes a selected Turtle subset without changing its RDF graph', async () => {
 		const source = [
 			'@prefix ex: <http://example.com/> .',

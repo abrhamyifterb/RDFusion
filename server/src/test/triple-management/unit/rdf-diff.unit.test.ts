@@ -43,4 +43,23 @@ describe('semantic RDF diff', () => {
 
 		expect(result.isIsomorphic).toBe(true);
 	});
+
+	it('recognizes isomorphic symmetric blank-node cycles without label dependence', async () => {
+		const left = [
+			'<urn:root> <urn:edge> _:a, _:b .',
+			'_:a <urn:next> _:b .',
+			'_:b <urn:next> _:a .',
+		].join('\n');
+		const right = [
+			'_:right <urn:next> _:left .',
+			'_:left <urn:next> _:right .',
+			'<urn:root> <urn:edge> _:right, _:left .',
+		].join('\n');
+
+		const result = await semanticAlignAndDiff(left, right, 'file:///diff.ttl');
+
+		expect(result.isIsomorphic).toBe(true);
+		expect(result.adds).toEqual([]);
+		expect(result.dels).toEqual([]);
+	});
 });

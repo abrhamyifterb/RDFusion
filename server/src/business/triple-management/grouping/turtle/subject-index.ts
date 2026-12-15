@@ -1,4 +1,4 @@
-import { Quad } from 'n3';
+import { Quad, Term, termToId } from 'n3';
 import { JsonldParsedGraph, ParsedGraph } from '../../../../data/irdf-parser';
 
 export class SubjectIndex {
@@ -7,35 +7,39 @@ export class SubjectIndex {
 	public rebuild(quads: Quad[]): void {
 		this.index.clear();
 		for (const quad of quads) {
-			const bucket = this.index.get(quad.subject.value);
+			const key = termToId(quad.subject);
+			const bucket = this.index.get(key);
 			if (bucket) {bucket.push(quad);}
-			else {this.index.set(quad.subject.value, [quad]);}
+			else {this.index.set(key, [quad]);}
 		}
 	}
 
-	public getBySubject(iri: string, graph: ParsedGraph | JsonldParsedGraph): Quad[] {
-		let bucket = this.index.get(iri);
+	public getBySubject(subject: Term, graph: ParsedGraph | JsonldParsedGraph): Quad[] {
+		const key = termToId(subject);
+		let bucket = this.index.get(key);
 		if (!bucket) {
-			bucket = graph.quads.filter(q => q.subject.value === iri);
-			this.index.set(iri, bucket);
+			bucket = graph.quads.filter(q => termToId(q.subject) === key);
+			this.index.set(key, bucket);
 		}
 		return bucket;
 	}
 	
 	public applyDelta(delta: { added: Quad[]; removed: Quad[] }) {
 		for (const q of delta.removed) {
-		const bucket = this.index.get(q.subject.value);
+		const key = termToId(q.subject);
+		const bucket = this.index.get(key);
 		if (bucket) {
 			for (let i = bucket.length - 1; i >= 0; i--) {
 				if (bucket[i] === q) {bucket.splice(i, 1);}
 			}
-			if (bucket.length === 0) {this.index.delete(q.subject.value);}
+			if (bucket.length === 0) {this.index.delete(key);}
 		}
 		}
 		for (const q of delta.added) {
-			const bucket = this.index.get(q.subject.value);
+			const key = termToId(q.subject);
+			const bucket = this.index.get(key);
 			if (bucket) {bucket.push(q);}
-			else {this.index.set(q.subject.value, [q]);}
+			else {this.index.set(key, [q]);}
 		}
 	}
 

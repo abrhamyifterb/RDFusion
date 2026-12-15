@@ -2,6 +2,7 @@
 import type { DocumentSnapshot } from '../document-snapshot.js';
 import type { ShaclShape, ShaclTargetBinding } from './ishape-extractor.js';
 import type { ShaclSelectionSettings } from './shacl-selection.js';
+import { termToId } from 'n3';
 import {
 	RDF_TYPE,
 	SH_TARGET_CLASS,
@@ -145,10 +146,16 @@ export function buildDataIndex(
     if (shapeSourceUris.has(snapshot.uri)) continue;
     dataDocumentsCount++;
     const quads = snapshot.parsedGraph.quads ?? [];
+    const nodeId = (term: any): string => {
+      const value = term?.termType ? termToId(term) : valueOf(term);
+      return term?.termType === 'BlankNode'
+        ? `${snapshot.uri}|${value}`
+        : value;
+    };
     for (const q of quads) {
-      const s = valueOf(q.subject);
+      const s = nodeId(q.subject);
       const p = valueOf(q.predicate);
-      const o = valueOf(q.object);
+      const o = nodeId(q.object);
       if (!s || !p) continue;
 
       dataQuadsCount++;

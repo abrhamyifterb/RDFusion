@@ -74,7 +74,10 @@ export class GroupFormatter {
 
     const firstBySubject = new Map<string, any>();
     const restBySubject = new Map<string, any>();
+    const blankSubjects = new Map<string, Term>();
     for (const q of quads) {
+      if (q.subject.termType !== 'BlankNode') {continue;}
+      blankSubjects.set(q.subject.value, q.subject);
       if (q.predicate.value === RDF.first && !firstBySubject.has(q.subject.value)) {
         firstBySubject.set(q.subject.value, q);
       }
@@ -91,6 +94,7 @@ export class GroupFormatter {
       const rest = restBySubject.get(head);
       if (!rest) {continue;}
       if (rest.object.value === RDF.nil) {continue;}
+      if (rest.object.termType !== 'BlankNode') {continue;}
       const predecessors = listPredecessors.get(rest.object.value);
       if (predecessors) {predecessors.push(head);}
       else {listPredecessors.set(rest.object.value, [head]);}
@@ -103,11 +107,11 @@ export class GroupFormatter {
       blankNodeIncomingCounts.set(id, (blankNodeIncomingCounts.get(id) ?? 0) + 1);
     }
     const objBnodes = new Set(blankNodeIncomingCounts.keys());
-    const subjectIds = new Set(quads.map(q => q.subject.value));
-
     const structurallyPlainListNodes = new Set<string>();
     for (const id of allListHeads) {
-      const triples = this.subjIndex.getBySubject(id, graph);
+      const subject = blankSubjects.get(id);
+      if (!subject) {continue;}
+      const triples = this.subjIndex.getBySubject(subject, graph);
       const firstCount = triples.filter(q => q.predicate.value === RDF.first).length;
       const restCount = triples.filter(q => q.predicate.value === RDF.rest).length;
       if (
@@ -167,7 +171,7 @@ export class GroupFormatter {
         .filter(id =>
           !cycleAffectedBlankNodes.has(id)
           && blankNodeIncomingCounts.get(id) === 1
-          && subjectIds.has(id)
+          && blankSubjects.has(id)
         )
     );
 
@@ -197,7 +201,9 @@ export class GroupFormatter {
         }
 
         if (propListIds.has(id)) {
-          const bnQuads = this.subjIndex.getBySubject(id, graph);
+          const subject = blankSubjects.get(id);
+          if (!subject) {return `_:${id}`;}
+          const bnQuads = this.subjIndex.getBySubject(subject, graph);
           const inner   = bnQuads.map(pq => {
             const pk = pq.predicate.value===RDF.type
               ? 'a'
@@ -226,17 +232,21 @@ export class GroupFormatter {
       return `${lit}^^${abbr(litDatatype)}`;
     };
 
-    const subjects = Array.from(new Set(quads.map(q=>q.subject.value)))
-      .filter(id =>
-        !inlineLists.has(id) &&
-        !propListIds.has(id)
-      );
+    const subjectTerms = new Map<string, Term>();
+    for (const q of quads) {
+      subjectTerms.set(termToId(q.subject), q.subject);
+    }
+    const subjects = Array.from(subjectTerms.values())
+      .filter(subject => subject.termType !== 'BlankNode' || (
+        !inlineLists.has(subject.value) &&
+        !propListIds.has(subject.value)
+      ));
 
-    for (const id of subjects) {
-      const triples = this.subjIndex.getBySubject(id, graph);
+    for (const subject of subjects) {
+      const triples = this.subjIndex.getBySubject(subject, graph);
       if (!triples.length) {continue;}
 
-      out.push(...(commentsBeforeSubject.get(id) ?? []));
+      out.push(...(commentsBeforeSubject.get(termToId(subject)) ?? []));
 
       const subjText = render(triples[0].subject);
       let block = `${subjText} `;

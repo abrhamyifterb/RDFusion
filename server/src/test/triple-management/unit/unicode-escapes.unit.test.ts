@@ -18,6 +18,7 @@ describe('Unicode escape transformations', () => {
 		const source = [
 			'@prefix ex: <http://example.com/> .',
 			'# comment café \\u263A must remain unchanged',
+			'_:nœud ex:label "blank node label stays legal" .',
 			'<http://example.com/café/🙂> ex:value "café 🙂 line\\nquote \\"" ;',
 			'  ex:single \'apostrophe \\u263A\' ;',
 			'  ex:long """multiline café',
@@ -32,6 +33,7 @@ describe('Unicode escape transformations', () => {
 			connection(),
 		)).resolves.toBeUndefined();
 		expect(output).toContain('# comment café \\u263A must remain unchanged');
+		expect(output).toContain('_:nœud');
 	});
 
 	it('does not edit when transformed output changes RDF data', async () => {

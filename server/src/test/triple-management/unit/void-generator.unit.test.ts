@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { Q } from './helpers';
 import { VoIDGenerator } from '../../../business/triple-management/void-generate/void-generate';
-import { Parser } from 'n3';
+import { DataFactory, Parser } from 'n3';
 
 describe('VoIDGenerator (Unit test)', () => {
   it('summarizes triples, properties and vocabularies', () => {
@@ -35,5 +35,20 @@ describe('VoIDGenerator (Unit test)', () => {
 		expect(ttl).toMatch(/void:distinctObjects\s+2\b/);
 		expect(ttl).not.toContain('void:vocabulary <urn:same>');
 		expect(() => new Parser().parse(ttl)).not.toThrow();
+	});
+
+	it('counts blank and named nodes with equal lexical values as distinct RDF terms', () => {
+		const { blankNode, namedNode, quad } = DataFactory;
+		const ttl = new VoIDGenerator().generateVoID({
+			quads: [
+				quad(blankNode('same'), namedNode('urn:predicate'), blankNode('object')),
+				quad(namedNode('same'), namedNode('urn:predicate'), namedNode('object')),
+			],
+			prefixes: {},
+			tokens: [],
+		} as any);
+
+		expect(ttl).toMatch(/void:distinctSubjects\s+2\b/);
+		expect(ttl).toMatch(/void:distinctObjects\s+2\b/);
 	});
 });

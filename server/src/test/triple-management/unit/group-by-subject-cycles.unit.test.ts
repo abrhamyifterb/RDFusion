@@ -168,6 +168,16 @@ describe('GroupFormatter cycle handling', () => {
 		].join('\n'));
 	});
 
+	it('does not merge a relative named node with a blank node having the same lexical value', async () => {
+		const output = await groupSemanticallySafely([
+			'<same> <urn:predicate> <urn:named-object> .',
+			'_:same <urn:predicate> <urn:blank-object> .',
+		].join('\n'));
+
+		expect(output).toContain('<same> <urn:predicate> <urn:named-object>');
+		expect(output).toContain('_:same <urn:predicate> <urn:blank-object>');
+	});
+
 	it.each([
 		['an orphan list with multiple properties', [
 			'@prefix ex: <http://example.com/> .',

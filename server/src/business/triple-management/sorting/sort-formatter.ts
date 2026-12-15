@@ -1,6 +1,6 @@
 import { ParsedGraph } from '../../../data/irdf-parser';
 import { GroupFormatter } from '../grouping/turtle/group-by-subject';
-import type { Term } from 'n3';
+import { termToId, type Term } from 'n3';
 
 export class SortFormatter {
 	public async sortAndGroup(
@@ -36,7 +36,7 @@ export class SortFormatter {
 		} else {
 			const bySubject = new Map<string, typeof quads[0][]>();
 			for (const q of quads) {
-				const key = q.subject.value;
+				const key = termToId(q.subject);
 				if (!bySubject.has(key)) {
 					bySubject.set(key, []);
 				}

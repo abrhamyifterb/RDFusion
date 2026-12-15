@@ -6,6 +6,14 @@ import {
 	Position,
 } from "vscode-languageserver/node.js";
 import { JsonldParsedGraph, ParsedGraph } from '../../../data/irdf-parser';
+import { termToId } from 'n3';
+
+function termIdentity(term: any): string {
+	if (term?.termType) {return termToId(term);}
+	const language = term?.language ? `@${term.language}` : '';
+	const datatype = !language && term?.datatype?.value ? `^^${term.datatype.value}` : '';
+	return `${term?.value ?? ''}${language}${datatype}`;
+}
 
 export class DuplicateChecker {
 	private readonly key = 'duplicateTriple';
@@ -23,9 +31,12 @@ export class DuplicateChecker {
 	
 		const map = new Map<string, any[]>();
 		for (const q of quads) {
-			const lang = q.object.language ? `@${q.object.language}` : "";
-			const dt = q.object.datatype?.value ? `^^${q.object.datatype.value}` : "";
-			const key = `${q.subject.value}|${q.predicate.value}|${q.object.value}|${lang}${lang ? "" : dt}`;
+			const key = [
+				termIdentity(q.subject),
+				termIdentity(q.predicate),
+				termIdentity(q.object),
+				termIdentity(q.graph),
+			].join('|');
 			const arr = map.get(key) || [];
 			arr.push(q);
 			map.set(key, arr);

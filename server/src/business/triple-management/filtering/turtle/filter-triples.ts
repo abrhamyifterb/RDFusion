@@ -1,4 +1,4 @@
-import { Quad, Literal, Parser } from 'n3';
+import { Quad, Literal, Parser, Term } from 'n3';
 
 interface LiteralFilter {
 	value: string;
@@ -51,16 +51,21 @@ export class FilterQuads {
 		return { value: text };
 	}
 
-	private static matchesIri(
-		value: string,
+	private static matchesResource(
+		term: Term,
 		patterns: string[],
 		prefixes: Record<string, string>
 	): boolean {
 		if (patterns.length === 0) {return true;}
-		const target = FilterQuads.resolveIri(value, prefixes);
-		return patterns
-			.map(p => FilterQuads.resolveIri(p, prefixes))
-			.some(pat => pat === target);
+		return patterns.some(pattern => {
+			const trimmed = pattern.trim();
+			if (trimmed.startsWith('_:')) {
+				return term.termType === 'BlankNode'
+					&& term.value === FilterQuads.resolveIri(trimmed, prefixes);
+			}
+			return term.termType === 'NamedNode'
+				&& term.value === FilterQuads.resolveIri(trimmed, prefixes);
+		});
 	}
 
 	private static matchesLiteral(
@@ -95,11 +100,11 @@ export class FilterQuads {
 		);
 
 		return quads.filter(q =>
-			FilterQuads.matchesIri(q.subject.value, subjectFilters, prefixes) &&
-			FilterQuads.matchesIri(q.predicate.value, predicateFilters, prefixes) &&
+			FilterQuads.matchesResource(q.subject, subjectFilters, prefixes) &&
+			FilterQuads.matchesResource(q.predicate, predicateFilters, prefixes) &&
 			(q.object.termType === 'Literal'
 				? FilterQuads.matchesLiteral(q, objFilters, prefixes)
-				: FilterQuads.matchesIri(q.object.value, objectFilters, prefixes))
+				: FilterQuads.matchesResource(q.object, objectFilters, prefixes))
 		);
 	}
 }

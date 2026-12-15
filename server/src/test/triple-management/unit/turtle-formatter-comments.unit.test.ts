@@ -72,6 +72,24 @@ describe('TurtleFormatter comments', () => {
     expect(reparsed.errors).toHaveLength(0);
   });
 
+	it('keeps comments separate for named and blank subjects with the same lexical value', async () => {
+		const source = [
+			'# named subject',
+			'<same> <urn:predicate> <urn:named-object> .',
+			'# blank subject',
+			'_:same <urn:predicate> <urn:blank-object> .',
+		].join('\n');
+		const parser = new MillianRDFParser();
+		const parsed = await parser.parse(source);
+
+		const output = await new TurtleFormatter().format(parsed, registry, formattingConfig, source);
+
+		expect(output.match(/# named subject/g)).toHaveLength(1);
+		expect(output.match(/# blank subject/g)).toHaveLength(1);
+		expect(output.indexOf('# named subject')).toBeLessThan(output.indexOf('<same>'));
+		expect(output.indexOf('# blank subject')).toBeLessThan(output.indexOf('_:same'));
+	});
+
   it.each([
     ['between predicates', '@prefix ex: <http://example.com/> .\nex:s ex:p ex:o ;\n  # predicate note\n  ex:q ex:r .'],
     ['inside a list', '@prefix ex: <http://example.com/> .\nex:s ex:p ( ex:a\n  # list note\n  ex:b ) .'],

@@ -34,6 +34,14 @@ describe('MergeGroupService RDF semantics', () => {
 			.map(item => item.object.value);
 		expect(rootObjects).toHaveLength(2);
 		expect(new Set(rootObjects).size).toBe(2);
+		const objectByRoot = new Map(parsed.quads
+			.filter(item => item.subject.termType === 'NamedNode' && item.predicate.value.endsWith('/p'))
+			.map(item => [item.subject.value, item.object.value]));
+		const valueByBlank = new Map(parsed.quads
+			.filter(item => item.subject.termType === 'BlankNode' && item.predicate.value.endsWith('/value'))
+			.map(item => [item.subject.value, item.object.value]));
+		expect(valueByBlank.get(objectByRoot.get('http://example.com/first')!)).toBe('first');
+		expect(valueByBlank.get(objectByRoot.get('http://example.com/second')!)).toBe('second');
 	});
 
 	it('retains namespace IRIs that do not end in a slash or hash', async () => {

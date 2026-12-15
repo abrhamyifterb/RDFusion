@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { DiagnosticSeverity } from 'vscode-languageserver';
 import { DuplicateChecker } from '../../../../business/validation/turtle/duplicate-finder';
+import { DataFactory } from 'n3';
 
 function pos(line: number) {
   return {
@@ -45,4 +46,19 @@ describe('validation/turtle: DuplicateChecker (unit)', () => {
     expect(diagnostic.range.start).toEqual({ line: 0, character: 0 });
     expect(diagnostic.range.end).toEqual({ line: 0, character: 10 });
   });
+
+	it('does not report RDF terms with equal lexical values but different term types as duplicates', async () => {
+		const { blankNode, namedNode, quad } = DataFactory;
+		const first = quad(blankNode('same'), namedNode('urn:predicate'), blankNode('object')) as any;
+		const second = quad(namedNode('same'), namedNode('urn:predicate'), namedNode('object')) as any;
+		first.positionToken = pos(1);
+		second.positionToken = pos(2);
+
+		const diagnostics = await new DuplicateChecker().validate({
+			quads: [first, second],
+			tokens: [],
+		} as any);
+
+		expect(diagnostics).toEqual([]);
+	});
 });

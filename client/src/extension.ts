@@ -1013,12 +1013,15 @@ export async function activate(context: ExtensionContext) {
         }[] = [];
         for (const fileUri of filesToMerge) {
           try {
-            const bytes = await vscode.workspace.fs.readFile(fileUri);
+            const [bytes, stat] = await Promise.all([
+              vscode.workspace.fs.readFile(fileUri),
+              vscode.workspace.fs.stat(fileUri),
+            ]);
             const text = new TextDecoder("utf8").decode(bytes);
             mergeParamsFiles.push({
               uri: fileUri.toString(),
               text,
-              version: 0,
+              version: stat.mtime,
             });
           } catch (err) {
             vscode.window.showErrorMessage(

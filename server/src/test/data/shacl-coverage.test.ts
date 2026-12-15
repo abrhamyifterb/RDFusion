@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ShapeManager } from '../../data/shacl/shape-manager';
 import { buildDataIndex, computeCoverage } from '../../data/shacl/coverage';
 import type { DocumentSnapshot } from '../../data/document-snapshot';
+import { DataFactory } from 'n3';
 
 const fakeConnection: any = {
   console: { log() {}, warn() {}, error() {} },
@@ -37,6 +38,81 @@ function snapshot(uri: string, quads: { s: string; p: string; o: string }[]): Do
 }
 
 describe('SHACL workspace coverage', () => {
+	it('keeps blank-node subjects scoped to their source document', () => {
+		const { blankNode, literal, namedNode, quad } = DataFactory;
+		const makeSnapshot = (uri: string, quads: ReturnType<typeof quad>[]): DocumentSnapshot => ({
+			uri,
+			version: 1,
+			fileType: 'turtle',
+			parsedGraph: { quads, prefixes: {}, tokens: [] },
+			parsedAt: Date.now(),
+			byteSize: 1,
+		});
+		const index = buildDataIndex([
+			makeSnapshot('file:///typed.ttl', [
+				quad(blankNode('same'), namedNode(RDF_TYPE), namedNode(`${EX}Person`)),
+			]),
+			makeSnapshot('file:///named.ttl', [
+				quad(blankNode('same'), namedNode(`${EX}name`), literal('belongs to another node')),
+			]),
+		]);
+		const coverage = computeCoverage([{
+			id: `${EX}PersonShape`,
+			subject: `${EX}PersonShape`,
+			quads: [],
+			targets: [{
+				key: `${SH}targetClass|${EX}Person`,
+				predicate: `${SH}targetClass`,
+				value: `${EX}Person`,
+				display: 'targetClass Person',
+			}],
+			properties: [{
+				id: 'name',
+				path: `${EX}name`,
+				pathDisplay: 'name',
+				label: 'name',
+				summary: 'name',
+			}],
+		}], index, { mode: 'auto' }, 1);
+
+		expect(coverage.totalDataSubjects).toBe(2);
+		expect(coverage.shapes[0].focusNodes).toBe(1);
+		expect(coverage.shapes[0].properties[0].nodesWithProperty).toBe(0);
+	});
+
+	it('keeps named and literal target objects with equal lexical values distinct', () => {
+		const { literal, namedNode, quad } = DataFactory;
+		const index = buildDataIndex([{
+			uri: 'file:///objects.ttl',
+			version: 1,
+			fileType: 'turtle',
+			parsedGraph: {
+				quads: [
+					quad(namedNode(`${EX}s1`), namedNode(`${EX}relatesTo`), namedNode('same')),
+					quad(namedNode(`${EX}s2`), namedNode(`${EX}relatesTo`), literal('same')),
+				],
+				prefixes: {},
+				tokens: [],
+			},
+			parsedAt: Date.now(),
+			byteSize: 1,
+		}]);
+		const coverage = computeCoverage([{
+			id: `${EX}ObjectShape`,
+			subject: `${EX}ObjectShape`,
+			quads: [],
+			targets: [{
+				key: `${SH}targetObjectsOf|${EX}relatesTo`,
+				predicate: `${SH}targetObjectsOf`,
+				value: `${EX}relatesTo`,
+				display: 'targetObjectsOf relatesTo',
+			}],
+			properties: [],
+		}], index, { mode: 'auto' }, 1);
+
+		expect(coverage.shapes[0].focusNodes).toBe(2);
+	});
+
   it('computes selected-shape property coverage and governance gaps over data snapshots', () => {
     const shapeManager = new ShapeManager(fakeConnection);
     const shapesGraph = pg([

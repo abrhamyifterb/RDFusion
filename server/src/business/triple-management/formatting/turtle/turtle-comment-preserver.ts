@@ -1,5 +1,6 @@
 import type { ParsedGraph, TurtleComment } from '../../../../data/irdf-parser.js';
 import { ExposedTurtleParser } from '../../../../data/turtle/exposed-turtle-parser.js';
+import { termToId } from 'n3';
 
 const MARKER_PREFIX = '__RDFUSION_TURTLE_COMMENT_';
 
@@ -71,7 +72,7 @@ export function createTurtleCommentPlan(sourceText: string, parsed: ParsedGraph)
 
 	for (const quad of parsed.quads) {
 		const offset = positionOffset(starts, quad.positionToken);
-		const id = quad.subject?.value;
+		const id = quad.subject ? termToId(quad.subject) : undefined;
 		if (offset === undefined || typeof id !== 'string') {continue;}
 		subjectOccurrences.set(`${id}\u0000${offset}`, { id, offset });
 	}
