@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { Q } from './helpers';
 import { SortFormatter } from '../../../business/triple-management/sorting/sort-formatter';
+import { DataFactory } from 'n3';
 
 const parsed = {
   quads: [
@@ -21,4 +22,18 @@ describe('SortFormatter (unit)', () => {
     expect(aIdx).toBeGreaterThanOrEqual(0);
     expect(bIdx).toBeGreaterThan(aIdx);
   });
+
+	it('orders blank-node subjects after named subjects in ascending mode', async () => {
+		const withBlankSubject = {
+			quads: [
+				Q.quad(DataFactory.blankNode('blank'), Q.namedNode('http://ex/p'), Q.namedNode('http://ex/o')),
+				Q.quad(Q.namedNode('http://ex/named'), Q.namedNode('http://ex/p'), Q.namedNode('http://ex/o')),
+			],
+			prefixes: { ex: 'http://ex/' },
+			tokens: [],
+		} as any;
+		const text = await new SortFormatter().sortAndGroup(withBlankSubject, 'subject', 'asc');
+
+		expect(text.indexOf('ex:named ')).toBeLessThan(text.indexOf('_:blank '));
+	});
 });  

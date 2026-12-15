@@ -3,8 +3,10 @@ import type { Connection, TextDocuments } from 'vscode-languageserver';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import type { PrefixRegistry } from '../../../business/autocomplete/prefix/prefix-registry';
 import { GroupBySubjectCommand } from '../../../business/triple-management/grouping/group-by-subject-command';
+import { GroupFormatter } from '../../../business/triple-management/grouping/turtle/group-by-subject';
 import { TurtleFormatterCommand } from '../../../business/triple-management/formatting/turtle/turtle-formatter-command';
 import { TurtleFormatter } from '../../../business/triple-management/formatting/turtle/turtle-formatter';
+import { SortTriplesCommand } from '../../../business/triple-management/sorting/sorting-triples-command';
 import type { DataManager } from '../../../data/data-manager';
 import MillianRDFParser from '../../../data/turtle/ttl-parser';
 import type { RDFusionConfigSettings } from '../../../utils/irdfusion-config-settings';
@@ -218,5 +220,78 @@ describe('TurtleFormatter comments', () => {
     expect(grouped.indexOf(comments[0].image)).toBeLessThan(grouped.indexOf(comments[1].image));
     expect(grouped.indexOf(comments[1].image)).toBeLessThan(grouped.indexOf(comments[2].image));
     expect((await parser.parse(grouped)).errors).toHaveLength(0);
+  });
+
+  it('does not apply a Group By Subject edit when RDF data would change', async () => {
+    const source = '@prefix ex: <http://example.com/> .\nex:s ex:p ex:o .';
+    const uri = 'file:///unsafe-grouping.ttl';
+    const document = TextDocument.create(uri, 'turtle', 1, source);
+    const parsed = await new MillianRDFParser().parse(source);
+    const applyEdit = vi.fn();
+    const showWarningMessage = vi.fn();
+    const connection = {
+      console: { error: vi.fn() },
+      window: { showWarningMessage },
+      workspace: { applyEdit },
+    } as unknown as Connection;
+    const documents = { get: () => document } as unknown as TextDocuments<TextDocument>;
+    const dataManager = {
+      getSnapshot: () => ({ version: document.version, parsedGraph: parsed }),
+    } as unknown as DataManager;
+    const groupSpy = vi.spyOn(GroupFormatter.prototype, 'group').mockReturnValue(
+      '@prefix ex: <http://example.com/> .\nex:s ex:p ex:changed .\n',
+    );
+
+    try {
+      await new GroupBySubjectCommand(dataManager, connection, documents).execute({ uri });
+    } finally {
+      groupSpy.mockRestore();
+    }
+
+    expect(applyEdit).not.toHaveBeenCalled();
+    expect(showWarningMessage).toHaveBeenCalledWith(
+      expect.stringContaining('generated output changes the RDF data'),
+    );
+  });
+
+  it('preserves comments while sorting and applies a semantically verified edit', async () => {
+    const source = [
+      '@prefix ex: <http://example.com/> .',
+      '# second subject',
+      'ex:z ex:p ex:o .',
+      '# first subject',
+      'ex:a ex:p ex:o .',
+    ].join('\n');
+    const uri = 'file:///sort-comments.ttl';
+    const document = TextDocument.create(uri, 'turtle', 1, source);
+    const parser = new MillianRDFParser();
+    const parsed = await parser.parse(source);
+    const applyEdit = vi.fn().mockResolvedValue({ applied: true });
+    const connection = {
+      console: { error: vi.fn() },
+      window: {
+        showWarningMessage: vi.fn().mockResolvedValue({ title: 'Sort and preserve comments' }),
+      },
+      workspace: { applyEdit },
+    } as unknown as Connection;
+    const documents = { get: () => document } as unknown as TextDocuments<TextDocument>;
+    const dataManager = {
+      getSnapshot: () => ({ version: document.version, parsedGraph: parsed }),
+    } as unknown as DataManager;
+
+    await new SortTriplesCommand(dataManager, connection, documents).execute({
+      uri,
+      mode: 'subject',
+      direction: 'asc',
+    });
+
+    expect(applyEdit).toHaveBeenCalledOnce();
+    const edit = applyEdit.mock.calls[0][0] as { changes: Record<string, { newText: string }[]> };
+    const sorted = edit.changes[uri][0].newText;
+    expect(sorted.indexOf('ex:a ')).toBeLessThan(sorted.indexOf('ex:z '));
+    expect((await parser.parse(sorted)).comments?.map(comment => comment.image).sort()).toEqual([
+      '# first subject',
+      '# second subject',
+    ]);
   });
 });

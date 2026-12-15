@@ -1,14 +1,15 @@
-import { Quad, Literal } from 'n3';
+import { Quad, Literal, Parser } from 'n3';
 
 interface LiteralFilter {
 	value: string;
 	datatype?: string;
+	language?: string;
 }
 
 export class FilterQuads {
 	private static normalize(s: string): string {
 		// eslint-disable-next-line no-useless-escape
-		return s.replace(/^['\"]|['\"]$/g, '').toLowerCase();
+		return s.replace(/^['\"]|['\"]$/g, '');
 	}
 
 	private static resolveIri(raw: string, prefixes: Record<string, string>): string {
@@ -16,6 +17,7 @@ export class FilterQuads {
 		if (trimmed.startsWith('<') && trimmed.endsWith('>')) {
 			return trimmed.slice(1, -1);
 		}
+		if (trimmed.startsWith('_:')) {return trimmed.slice(2);}
 		const [pfx, local] = trimmed.split(':', 2);
 		if (prefixes[pfx]) {
 			return prefixes[pfx] + local;
@@ -24,16 +26,29 @@ export class FilterQuads {
 	}
 	
 	private static parseLiteralFilter(raw: string, prefixes: Record<string, string>): LiteralFilter {
-		// eslint-disable-next-line no-useless-escape
-		const text = raw.trim().replace(/^['\"]|['\"]$/g, '');
-		const parts = text.split('^^');
-		if (parts.length === 2) {
-			return {
-				value: parts[0],
-				datatype: FilterQuads.resolveIri(parts[1], prefixes)
-			};
+		const text = raw.trim();
+		if (text.startsWith('"') || text.startsWith("'")) {
+			try {
+				const declarations = Object.entries(prefixes)
+					.map(([prefix, iri]) => `@prefix ${prefix}: <${iri}> .`)
+					.join('\n');
+				const parsed = new Parser().parse(
+					`${declarations}\n<urn:rdfusion:subject> <urn:rdfusion:predicate> ${text} .`,
+				);
+				const object = parsed[0]?.object;
+				if (object?.termType === 'Literal') {
+					return {
+						value: object.value,
+						datatype: object.datatype.value,
+						language: object.language || undefined,
+					};
+				}
+			} catch {
+				// Invalid filter syntax simply cannot match a parsed RDF literal.
+				return { value: text };
+			}
 		}
-		return { value: parts[0] };
+		return { value: text };
 	}
 
 	private static matchesIri(
@@ -41,10 +56,10 @@ export class FilterQuads {
 		patterns: string[],
 		prefixes: Record<string, string>
 	): boolean {
-		if (patterns.length === 0) return true;
-		const target = FilterQuads.resolveIri(value, prefixes).toLowerCase();
+		if (patterns.length === 0) {return true;}
+		const target = FilterQuads.resolveIri(value, prefixes);
 		return patterns
-			.map(p => FilterQuads.resolveIri(p, prefixes).toLowerCase())
+			.map(p => FilterQuads.resolveIri(p, prefixes))
 			.some(pat => pat === target);
 	}
 
@@ -53,15 +68,18 @@ export class FilterQuads {
 		filters: LiteralFilter[],
 		_prefixes: Record<string, string>
 	): boolean {
-		if (filters.length === 0) return true;
-		if (q.object.termType !== 'Literal') return false;
+		if (filters.length === 0) {return true;}
+		if (q.object.termType !== 'Literal') {return false;}
 		const lit = q.object as Literal;
 		const val = FilterQuads.normalize(lit.value);
 		const dt = lit.datatype?.value;
+		const language = lit.language || undefined;
 		return filters.some(f => {
 			const fv = FilterQuads.normalize(f.value);
 			const fd = f.datatype;
-			return fv === val && (!fd || fd === dt);
+			return fv === val
+				&& (!fd || fd === dt)
+				&& (!f.language || f.language.toLowerCase() === language?.toLowerCase());
 		});
 	}
 

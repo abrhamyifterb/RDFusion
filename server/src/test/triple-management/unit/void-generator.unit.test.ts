@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { Q } from './helpers';
 import { VoIDGenerator } from '../../../business/triple-management/void-generate/void-generate';
+import { Parser } from 'n3';
 
 describe('VoIDGenerator (Unit test)', () => {
   it('summarizes triples, properties and vocabularies', () => {
@@ -20,4 +21,19 @@ describe('VoIDGenerator (Unit test)', () => {
     expect(/void:properties\s+3\b/.test(ttl)).toBe(true);
     expect(/void:vocabulary\s+<http:\/\/ex\/>/.test(ttl)).toBe(true);
   });
+
+	it('counts unique RDF terms and quads without treating literal text as a vocabulary', () => {
+		const first = Q.quad(Q.namedNode('urn:subject'), Q.namedNode('urn:first'), Q.namedNode('urn:other'));
+		const second = Q.quad(Q.namedNode('urn:subject'), Q.namedNode('urn:second'), Q.literal('urn:same'));
+		const ttl = new VoIDGenerator().generateVoID({
+			quads: [first, first, second],
+			prefixes: { unused: 'urn:same' },
+			tokens: [],
+		} as any);
+
+		expect(ttl).toMatch(/void:triples\s+2\b/);
+		expect(ttl).toMatch(/void:distinctObjects\s+2\b/);
+		expect(ttl).not.toContain('void:vocabulary <urn:same>');
+		expect(() => new Parser().parse(ttl)).not.toThrow();
+	});
 });

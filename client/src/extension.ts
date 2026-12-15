@@ -54,6 +54,7 @@ import {
   normalizeSelection,
 } from "./presentation/shacl/shacl-selection-panel";
 import { ShaclCoveragePanel } from "./presentation/shacl/shacl-coverage-panel";
+import { parseFilterInput } from "./utils/filter-input";
 
 let client: LanguageClient;
 
@@ -605,17 +606,9 @@ export async function activate(context: ExtensionContext) {
       const pred = await ask("Enter one or more predicates (comma-separated):");
       const obj = await ask("Enter one or more objects (comma-separated):");
 
-      const parseList = (userInput?: string) =>
-        userInput
-          ? userInput
-              .split(",")
-              .map((s) => s.trim())
-              .filter((s) => s.length > 0)
-          : [];
-
-      const subjectFilters = parseList(subj);
-      const predicateFilters = parseList(pred);
-      const objectFilters = parseList(obj);
+      const subjectFilters = parseFilterInput(subj);
+      const predicateFilters = parseFilterInput(pred);
+      const objectFilters = parseFilterInput(obj);
 
       const filteredText: string = await client.sendRequest(
         "workspace/executeCommand",
@@ -661,15 +654,7 @@ export async function activate(context: ExtensionContext) {
 
         const subj = await ask("Enter one or more subjects (comma-separated):");
 
-        const parseList = (userInput?: string) =>
-          userInput
-            ? userInput
-                .split(",")
-                .map((s) => s.trim())
-                .filter((s) => s.length > 0)
-            : [];
-
-        const subjectFilters = parseList(subj);
+        const subjectFilters = parseFilterInput(subj);
 
         const filteredText: string = await client.sendRequest(
           "workspace/executeCommand",
@@ -716,15 +701,7 @@ export async function activate(context: ExtensionContext) {
           "Enter one or more predicates (comma-separated):",
         );
 
-        const parseList = (userInput?: string) =>
-          userInput
-            ? userInput
-                .split(",")
-                .map((s) => s.trim())
-                .filter((s) => s.length > 0)
-            : [];
-
-        const predicateFilters = parseList(pred);
+        const predicateFilters = parseFilterInput(pred);
 
         const filteredText: string = await client.sendRequest(
           "workspace/executeCommand",
@@ -769,15 +746,7 @@ export async function activate(context: ExtensionContext) {
 
         const obj = await ask("Enter one or more objects (comma-separated):");
 
-        const parseList = (userInput?: string) =>
-          userInput
-            ? userInput
-                .split(",")
-                .map((s) => s.trim())
-                .filter((s) => s.length > 0)
-            : [];
-
-        const objectFilters = parseList(obj);
+        const objectFilters = parseFilterInput(obj);
 
         const filteredText: string = await client.sendRequest(
           "workspace/executeCommand",

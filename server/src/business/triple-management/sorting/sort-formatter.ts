@@ -1,28 +1,29 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { ParsedGraph } from '../../../data/irdf-parser';
 import { GroupFormatter } from '../grouping/turtle/group-by-subject';
+import type { Term } from 'n3';
 
 export class SortFormatter {
 	public async sortAndGroup(
 		parsed: ParsedGraph,
 		mode: string,
-		direction: string
+		direction: string,
+		commentsBeforeSubject: ReadonlyMap<string, readonly string[]> = new Map(),
 	): Promise<string> {
 		const quads = parsed.quads.slice();
 		const sortOrder = direction === 'asc' ? 1 : -1;
 		
-		const compareSubjects = (x: string, y: string): number => {
-			const aBlank = x.startsWith('_:');
-			const bBlank = y.startsWith('_:');
+		const compareSubjects = (x: Term, y: Term): number => {
+			const aBlank = x.termType === 'BlankNode';
+			const bBlank = y.termType === 'BlankNode';
 			if (aBlank !== bBlank) {
 				return sortOrder * (aBlank ? 1 : -1);
 			}
-			return sortOrder * x.localeCompare(y);
+			return sortOrder * x.value.localeCompare(y.value);
 		};
 
 		if (mode === 'subject') {
 			quads.sort((a, b) => {
-				const sub = compareSubjects(a.subject.value, b.subject.value);
+				const sub = compareSubjects(a.subject, b.subject);
 				if (sub !== 0) {
 					return sub;
 				}
@@ -62,18 +63,12 @@ export class SortFormatter {
 
 		const mergedPrefixes: Record<string, string> = 'prefixes' in parsed && parsed.prefixes ? { ...parsed.prefixes } : {};
 
-		for (const [pfx, ns] of Object.entries(mergedPrefixes)) {
-			if (!ns.endsWith('/') && !ns.endsWith('#')) {
-				mergedPrefixes[pfx] = ns + '/';
-			}
-		}
-
 		const combined: ParsedGraph = {
 			quads,
 			prefixes: mergedPrefixes,
 			tokens: []
 		};
 
-		return new GroupFormatter().group(combined);
+		return new GroupFormatter().group(combined, commentsBeforeSubject);
 	}
 }

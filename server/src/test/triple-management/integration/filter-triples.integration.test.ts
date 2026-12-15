@@ -5,6 +5,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { DataManager } from '../../../data/data-manager';
 import { Cache } from '../../../data/cache/lru-cache';
 import { FilterTriplesCommand } from '../../../business/triple-management/filtering/filter-triples-command';
+import { TextDocument } from 'vscode-languageserver-textdocument';
+import type { TextDocuments } from 'vscode-languageserver';
 
 const FIX = (name: string) => readFileSync(join(__dirname, '..', '..', 'fixtures', name), 'utf8');
 
@@ -46,4 +48,19 @@ describe('FilterTriplesCommand (integration with Data Module)', () => {
     const ids = arr.map((n:any)=>n['@id']).filter(Boolean);
     expect(ids.includes('http://ex/a')).toBe(true);
   });  
+
+	it('uses the document language for untitled RDF documents', async () => {
+		const dm = new DataManager(new Cache(10), mockConnection());
+		const uri = 'untitled:Untitled-1';
+		const text = '@prefix ex: <http://example.com/> .\nex:s ex:p ex:o .';
+		const document = TextDocument.create(uri, 'turtle', 1, text);
+		await dm.parseDocument(uri, text, document.version, document.languageId);
+		const documents = { get: () => document } as unknown as TextDocuments<TextDocument>;
+		const output = await new FilterTriplesCommand(dm, mockConnection(), documents).execute({
+			uri,
+			subjectFilters: ['ex:s'],
+		});
+
+		expect(output).toContain('ex:s');
+	});
 });

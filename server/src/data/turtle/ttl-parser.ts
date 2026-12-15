@@ -21,7 +21,7 @@ export default class MillianRDFParser implements IRDFParser {
       const visitorErrors: Error[] = [];
       
       if (millianResult.errors.length === 0 && millianResult.semanticErrors.length === 0) {
-          prefixes = this.millianParser.getNamespacesMap();
+          prefixes = { ...this.millianParser.getNamespacesMap() };
           try {
           const visitor = new TurtleCstToQuadsVisitor(prefixes);
           

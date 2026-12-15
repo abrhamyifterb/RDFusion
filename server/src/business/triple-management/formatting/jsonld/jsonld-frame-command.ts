@@ -6,6 +6,7 @@ import { DataManager } from '../../../../data/data-manager';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { Writer } from 'n3';
 import { fullDocumentRange, getParsedGraphForCommand, hasParseDiagnostics } from '../../parsed-document-helper.js';
+import { countJsonComments } from './jsonld-transformation-verifier.js';
 
 export class JsonldFrameCommand {
 	constructor(
@@ -17,6 +18,8 @@ export class JsonldFrameCommand {
 	public async execute(args: { uri: string, data: string }): Promise<void> {
 		try {
 			const uri    = args.uri;
+				const doc = this.documents.get(uri);
+				if (!doc) {return;}
 			const parsed = await getParsedGraphForCommand(this.dataManager, this.documents, uri) as JsonldParsedGraph | undefined;
 			if (!parsed) {
 				this.connection.console.error(`[JSON-LD Frame] Could not frame because no parsed JSON-LD data is available for ${uri}`);
@@ -27,6 +30,20 @@ export class JsonldFrameCommand {
 				this.connection.console.error(`[JSON-LD Frame] Could not frame because the JSON-LD document has parse errors: ${uri}`);
 				return;
 			}
+				if (doc.languageId !== 'jsonld') {
+					this.connection.window.showWarningMessage('JSON-LD framing requires a JSON-LD document.');
+					return;
+				}
+				const commentCount = countJsonComments(doc.getText());
+				if (commentCount > 0) {
+					const proceedTitle = 'Frame and remove comments';
+					const choice = await this.connection.window.showWarningMessage(
+						`This document contains ${commentCount} JSON comment${commentCount === 1 ? '' : 's'}. JSON-LD framing cannot preserve comments.`,
+						{ title: proceedTitle },
+						{ title: 'Cancel' },
+					);
+					if (choice?.title !== proceedTitle) {return;}
+				}
 			const writer = new Writer({ format: 'N-Quads' });
 			parsed.quads.forEach(q => writer.addQuad(q));
 			const nquads = await new Promise<string>((resolve, reject) =>
@@ -37,10 +54,8 @@ export class JsonldFrameCommand {
 			const frame = JSON.parse(args.data);
 			const framed = await jsonld.frame(expanded, frame);
 
-			const doc = this.documents.get(uri);
-			if (!doc) return;
-			if (doc.languageId !== 'jsonld') {
-				this.connection.window.showWarningMessage('JSON-LD framing requires a JSON-LD document.');
+				if (this.documents.get(uri)?.version !== doc.version) {
+					this.connection.window.showWarningMessage('JSON-LD framing was cancelled because the document changed during processing.');
 				return;
 			}
 

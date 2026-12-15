@@ -44,19 +44,26 @@ export class TurtleCstToQuadsVisitor {
   namespaces: Record<string, string>;
   tokens: any[];
   quads: Quad[];
-  blankNodeCounter: number;
+  blankNodeCounter: bigint;
+  reservedBlankNodeLabels: Set<string>;
   base: string | null;
 
   constructor(namespaces: Record<string, string> = {}) {
     this.namespaces = namespaces;
     this.tokens = [];
     this.quads = [];
-    this.blankNodeCounter = 0;
+    this.blankNodeCounter = 0n;
+    this.reservedBlankNodeLabels = new Set();
     this.base = null;
   }
 
   private newBlankNodeLabel(): string {
-    return `b_${this.blankNodeCounter++}`;
+    let label: string;
+    do {
+      label = `b_${this.blankNodeCounter++}`;
+    } while (this.reservedBlankNodeLabels.has(label));
+    this.reservedBlankNodeLabels.add(label);
+    return label;
   }
 
   private getTokenPosition(token: any): Position {
@@ -94,6 +101,17 @@ export class TurtleCstToQuadsVisitor {
 
   public visitTurtleDoc(cst: any): Quad[] {
     this.tokens = this.extractTokens(cst);
+    this.reservedBlankNodeLabels = new Set(
+      this.tokens
+        .filter(token => token.type === 'BLANK_NODE_LABEL' && token.image.startsWith('_:'))
+        .map(token => token.image.slice(2)),
+    );
+    for (const label of this.reservedBlankNodeLabels) {
+      const generatedLabel = /^b_(\d+)$/.exec(label);
+      if (!generatedLabel) {continue;}
+      const suffix = BigInt(generatedLabel[1]);
+      if (suffix >= this.blankNodeCounter) {this.blankNodeCounter = suffix + 1n;}
+    }
     if (cst.children?.statement) {
       cst.children.statement.forEach((stmt: any) => this.visitStatement(stmt));
     }

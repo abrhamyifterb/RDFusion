@@ -10,6 +10,10 @@ import {
   restoreTurtleComments,
   TurtleCommentPreservationError,
 } from '../formatting/turtle/turtle-comment-preserver.js';
+import {
+  assertTurtleTransformationSafe,
+  TurtleTransformationSafetyError,
+} from '../formatting/turtle/turtle-transformation-verifier.js';
 
 export class GroupBySubjectCommand {
   constructor(
@@ -50,6 +54,7 @@ export class GroupBySubjectCommand {
       const groupedWithoutComments = groupFormatter.group(parsed, commentPlan.commentsBeforeSubject);
       const groupedText = restoreTurtleComments(groupedWithoutComments, commentPlan);
       assertTurtleCommentsPreserved(groupedText, parsed.comments ?? []);
+      await assertTurtleTransformationSafe(doc.getText(), groupedText, uri, this.connection);
 
       if (this.documents.get(uri)?.version !== doc.version) {
         this.connection.window.showWarningMessage('Grouping was cancelled because the document changed while grouping.');
@@ -62,7 +67,10 @@ export class GroupBySubjectCommand {
       });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
-      if (error instanceof TurtleCommentPreservationError) {
+      if (
+        error instanceof TurtleCommentPreservationError
+        || error instanceof TurtleTransformationSafetyError
+      ) {
         this.connection.window.showWarningMessage(error.message);
       }
       this.connection.console.error(`[Group by Subject] Failed to group triples: ${error.message || error.toString()}`);

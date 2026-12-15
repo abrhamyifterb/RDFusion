@@ -1,9 +1,12 @@
 import { JsonldParsedGraph, ParsedGraph } from '../../../data/irdf-parser';
 import { RDF_TYPE } from '../../../data/rdf/rdf-vocabulary';
+import { termToId } from 'n3';
 
 export class VoIDGenerator {
 	public generateVoID(parsed: ParsedGraph | JsonldParsedGraph): string {
-		const quads = parsed.quads;
+		const quads = Array.from(
+			new Map(parsed.quads.map(quad => [termToId(quad), quad])).values(),
+		);
 
 		const title = "Generated VoID dataset summary";
 		const description = "VoID metadata generated from the current RDF document.";
@@ -27,21 +30,25 @@ export class VoIDGenerator {
 		const usedVocabs = new Set<string>();
 
 		for (const quad of quads) {
-			const sub = quad.subject.value;
+			const sub = termToId(quad.subject);
 			const pre = quad.predicate.value;
-			const obj = quad.object.value;
+			const obj = termToId(quad.object);
 
 			subjects.add(sub);
 			objects.add(obj);
 			predicates.set(pre, (predicates.get(pre) || 0) + 1);
 
-			if (pre === RDF_TYPE) {
-				if (!classMap.has(obj)) classMap.set(obj, new Set());
+			if (pre === RDF_TYPE && quad.object.termType === 'NamedNode') {
+				if (!classMap.has(obj)) {classMap.set(obj, new Set());}
 				classMap.get(obj)!.add(sub);
 			}
 
 			for (const ns of declaredVocabs) {
-				if (sub.startsWith(ns) || pre.startsWith(ns) || obj.startsWith(ns)) {
+				if (
+					(quad.subject.termType === 'NamedNode' && quad.subject.value.startsWith(ns))
+					|| pre.startsWith(ns)
+					|| (quad.object.termType === 'NamedNode' && quad.object.value.startsWith(ns))
+				) {
 					usedVocabs.add(ns);
 				}
 			}

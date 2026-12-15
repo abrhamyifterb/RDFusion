@@ -105,6 +105,66 @@ ex:s ex:p "line\nquote \" apostrophe \' slash \\ unicode \u263A \U0001F642" .`;
     expect(res.quads).toEqual([]);
   });
 
+  it('keeps anonymous blank nodes distinct from explicit generated-looking labels', async () => {
+    const parser = new MillianRDFParser();
+    const res = await parser.parse([
+      '@prefix ex: <http://example.com/> .',
+      '[] ex:anonymous ex:first .',
+      '_:b_0 ex:explicit ex:second .',
+    ].join('\n'));
+
+    expect(res.errors).toHaveLength(0);
+    expect(res.quads).toHaveLength(2);
+    const anonymous = res.quads.find(quad => quad.predicate.value.endsWith('anonymous'));
+    const explicit = res.quads.find(quad => quad.predicate.value.endsWith('explicit'));
+    expect(explicit?.subject.value).toBe('b_0');
+    expect(anonymous?.subject.value).not.toBe(explicit?.subject.value);
+  });
+
+  it('reserves explicit labels before generating collection and property-list nodes', async () => {
+    const parser = new MillianRDFParser();
+    const res = await parser.parse([
+      '@prefix ex: <http://example.com/> .',
+      'ex:root ex:list ( ex:first ex:second ) ;',
+      '  ex:nested [ ex:p ex:o ] .',
+      '_:b_0 ex:explicit ex:zero .',
+      '_:b_1 ex:explicit ex:one .',
+    ].join('\n'));
+
+    expect(res.errors).toHaveLength(0);
+    const rootObjects = res.quads
+      .filter(quad => quad.subject.value === 'http://example.com/root' && quad.object.termType === 'BlankNode')
+      .map(quad => quad.object.value);
+    expect(rootObjects).toHaveLength(2);
+    expect(rootObjects).not.toContain('b_0');
+    expect(rootObjects).not.toContain('b_1');
+    expect(new Set(rootObjects).size).toBe(2);
+  });
+
+  it('handles generated-looking labels beyond the safe integer range', async () => {
+    const parser = new MillianRDFParser();
+    const res = await parser.parse([
+      '@prefix ex: <http://example.com/> .',
+      '_:b_9007199254740992 ex:explicit ex:value .',
+      '[] ex:anonymous ex:first .',
+      '[] ex:anonymous ex:second .',
+    ].join('\n'));
+
+    expect(res.errors).toHaveLength(0);
+    const subjects = res.quads.map(quad => quad.subject.value);
+    expect(new Set(subjects).size).toBe(3);
+    expect(subjects).toContain('b_9007199254740992');
+  });
+
+  it('keeps returned prefix snapshots stable across later parses', async () => {
+    const parser = new MillianRDFParser();
+    const first = await parser.parse('@prefix ex: <http://example.com/> .\nex:s ex:p ex:o .');
+
+    await parser.parse('@prefix other: <http://other.example/> .\nother:s other:p other:o .');
+
+    expect(first.prefixes).toEqual({ ex: 'http://example.com/' });
+  });
+
 });
 
 

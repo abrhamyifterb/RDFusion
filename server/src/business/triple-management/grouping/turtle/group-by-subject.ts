@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { Term } from 'n3';
+import { Term, termToId } from 'n3';
 import { JsonldParsedGraph, ParsedGraph } from '../../../../data/irdf-parser';
 import { SubjectIndex } from './subject-index.js';
 import { RDF_FIRST, RDF_NIL, RDF_REST, RDF_TYPE } from '../../../../data/rdf/rdf-vocabulary';
@@ -53,6 +53,7 @@ export class GroupFormatter {
     commentsBeforeSubject: ReadonlyMap<string, readonly string[]> = new Map(),
   ): string {
     const quads = graph.quads;
+    this.subjIndex.rebuild(quads);
 
     const prefixes: Record<string,string> = {};
     if ('prefixes' in graph && graph.prefixes) {
@@ -71,57 +72,93 @@ export class GroupFormatter {
       .forEach(([pfx,uri]) => out.push(`@prefix ${pfx}: <${uri}> .`));
     out.push('');
 
-    const allListHeads = new Set<string>();
+    const firstBySubject = new Map<string, any>();
+    const restBySubject = new Map<string, any>();
     for (const q of quads) {
-      if (q.predicate.value === RDF.first) {
-        allListHeads.add(q.subject.value);
+      if (q.predicate.value === RDF.first && !firstBySubject.has(q.subject.value)) {
+        firstBySubject.set(q.subject.value, q);
+      }
+      if (q.predicate.value === RDF.rest && !restBySubject.has(q.subject.value)) {
+        restBySubject.set(q.subject.value, q);
       }
     }
+    const allListHeads = new Set(firstBySubject.keys());
 
     const cycleAffectedBlankNodes = findCycleAffectedBlankNodes(quads);
-    const fullListMap = new Map<string,Term[]>();
+    const listPredecessors = new Map<string, string[]>();
     for (const head of allListHeads) {
       if (cycleAffectedBlankNodes.has(head)) {continue;}
-      let cur = head;
-      const items: Term[] = [];
-      const visited = new Set<string>();
-      let complete = false;
-      while (true) {
-        if (visited.has(cur)) {break;}
-        visited.add(cur);
-        const f = quads.find(x => x.subject.value===cur && x.predicate.value===RDF.first);
-        if (!f) {break;}
-        items.push(f.object as Term);
-        const r = quads.find(x => x.subject.value===cur && x.predicate.value===RDF.rest);
-        if (!r) {break;}
-        if (r.object.value===RDF.nil) {
-          complete = true;
-          break;
-        }
-        cur = r.object.value;
-      }
-      if (complete) {fullListMap.set(head, items);}
+      const rest = restBySubject.get(head);
+      if (!rest) {continue;}
+      if (rest.object.value === RDF.nil) {continue;}
+      const predecessors = listPredecessors.get(rest.object.value);
+      if (predecessors) {predecessors.push(head);}
+      else {listPredecessors.set(rest.object.value, [head]);}
     }
 
-    const objBnodes = new Set(
-      quads
-        .filter(q => q.object.termType==='BlankNode')
-        .map(q => (q.object as Term).value)
-    );
+    const blankNodeIncomingCounts = new Map<string, number>();
+    for (const q of quads) {
+      if (q.object.termType !== 'BlankNode') {continue;}
+      const id = (q.object as Term).value;
+      blankNodeIncomingCounts.set(id, (blankNodeIncomingCounts.get(id) ?? 0) + 1);
+    }
+    const objBnodes = new Set(blankNodeIncomingCounts.keys());
+    const subjectIds = new Set(quads.map(q => q.subject.value));
 
-    const inlineLists = new Set(
-      Array.from(allListHeads).filter(id => objBnodes.has(id) && fullListMap.has(id))
-    );
+    const structurallyPlainListNodes = new Set<string>();
+    for (const id of allListHeads) {
+      const triples = this.subjIndex.getBySubject(id, graph);
+      const firstCount = triples.filter(q => q.predicate.value === RDF.first).length;
+      const restCount = triples.filter(q => q.predicate.value === RDF.rest).length;
+      if (
+        firstCount === 1
+        && restCount === 1
+        && triples.length === 2
+      ) {
+        structurallyPlainListNodes.add(id);
+      }
+    }
 
-    const specialListSubjects = new Set(
-      Array.from(allListHeads).filter(id => fullListMap.has(id) &&
-        quads.some(q =>
-          q.subject.value===id &&
-          q.predicate.value !== RDF.first &&
-          q.predicate.value !== RDF.rest
-        )
-      )
-    );
+    const inlineLists = new Set<string>();
+    const inlineListQueue: string[] = [];
+    for (const id of structurallyPlainListNodes) {
+      if (
+        objBnodes.has(id)
+        && blankNodeIncomingCounts.get(id) === 1
+        && restBySubject.get(id)?.object.value === RDF.nil
+      ) {
+        inlineLists.add(id);
+        inlineListQueue.push(id);
+      }
+    }
+    while (inlineListQueue.length > 0) {
+      const inlineTail = inlineListQueue.pop()!;
+      for (const predecessor of listPredecessors.get(inlineTail) ?? []) {
+        if (
+          inlineLists.has(predecessor)
+          || !structurallyPlainListNodes.has(predecessor)
+          || blankNodeIncomingCounts.get(predecessor) !== 1
+        ) {continue;}
+        inlineLists.add(predecessor);
+        inlineListQueue.push(predecessor);
+      }
+    }
+
+    const listItemsCache = new Map<string, Term[]>();
+    const getListItems = (head: string): Term[] => {
+      const cached = listItemsCache.get(head);
+      if (cached) {return cached;}
+      const items: Term[] = [];
+      let current = head;
+      while (current !== RDF.nil) {
+        const first = firstBySubject.get(current)!;
+        const rest = restBySubject.get(current)!;
+        items.push(first.object as Term);
+        current = rest.object.value;
+      }
+      listItemsCache.set(head, items);
+      return items;
+    };
 
     const propListIds = new Set<string>(
       quads
@@ -129,22 +166,10 @@ export class GroupFormatter {
         .map(q => (q.object as Term).value)
         .filter(id =>
           !cycleAffectedBlankNodes.has(id)
-          && quads.some(q2 => q2.subject.value===id)
+          && blankNodeIncomingCounts.get(id) === 1
+          && subjectIds.has(id)
         )
     );
-
-    const listHeads = new Set(
-      quads.filter(q => q.predicate.value === RDF.first)
-        .map(q => q.subject.value)
-    );
-    
-    const toRemove = quads.filter(q =>
-      listHeads.has(q.subject.value) &&
-      (q.predicate.value === RDF.first ||
-        q.predicate.value === RDF.rest)
-    );
-
-    this.subjIndex.applyDelta({ removed: toRemove, added: [] });
 
     const abbr = (uri: string) => {
       for (const [p,b] of Object.entries(prefixes)) {
@@ -167,12 +192,12 @@ export class GroupFormatter {
         const id = t.value;
 
         if (inlineLists.has(id)) {
-          const items = fullListMap.get(id)!;
+          const items = getListItems(id);
           return `( ${items.map(render).join(' ')} )`;
         }
 
         if (propListIds.has(id)) {
-          const bnQuads = quads.filter(x=>x.subject.value===id);
+          const bnQuads = this.subjIndex.getBySubject(id, graph);
           const inner   = bnQuads.map(pq => {
             const pk = pq.predicate.value===RDF.type
               ? 'a'
@@ -180,11 +205,6 @@ export class GroupFormatter {
             return `${pk} ${render(pq.object as Term)}`;
           }).join(' ; ');
           return `[ ${inner} ]`;
-        }
-
-        if (specialListSubjects.has(id)) {
-          const items = fullListMap.get(id)!;
-          return `( ${items.map(render).join(' ')} )`;
         }
 
         return `_:${id}`;
@@ -209,8 +229,7 @@ export class GroupFormatter {
     const subjects = Array.from(new Set(quads.map(q=>q.subject.value)))
       .filter(id =>
         !inlineLists.has(id) &&
-        !propListIds.has(id)  &&
-        !specialListSubjects.has(id)
+        !propListIds.has(id)
       );
 
     for (const id of subjects) {
@@ -234,9 +253,9 @@ export class GroupFormatter {
 
         const seen = new Set<string>();
         const unique = objs.filter(o => {
-          const rep = render(o);
-          if (seen.has(rep)) {return false;}
-          seen.add(rep);
+          const identity = termToId(o);
+          if (seen.has(identity)) {return false;}
+          seen.add(identity);
           return true;
         });
 
@@ -246,26 +265,6 @@ export class GroupFormatter {
       });
 
       out.push(block.trim(), '');
-    }
-
-    for (const id of Array.from(specialListSubjects)) {
-      const items    = fullListMap.get(id)!;
-      const subjText = `( ${items.map(render).join(' ')} )`;
-
-      out.push(...(commentsBeforeSubject.get(id) ?? []));
-
-      const others = quads.filter(q =>
-        q.subject.value===id &&
-        q.predicate.value!==RDF.first &&
-        q.predicate.value!==RDF.rest
-      );
-      for (const q of others) {
-        const pred = q.predicate.value===RDF.type
-          ? 'a'
-          : abbr(q.predicate.value);
-        out.push(`${subjText} ${pred} ${render(q.object as Term)} .`);
-      }
-      out.push('');
     }
 
     return out.join('\n').trim() + '\n';

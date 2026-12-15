@@ -11,7 +11,12 @@ import { JsonldParsedGraph } from '../../../../data/irdf-parser';
 import { DataManager } from '../../../../data/data-manager';
 import { PrefixRegistry } from '../../../autocomplete/prefix/prefix-registry';
 import { getSharedDocumentLoader } from '../../../../data/jsonld/auto-document-loader';
-import { fullDocumentRange, getParsedGraphForCommand } from '../../parsed-document-helper.js';
+import { fullDocumentRange, getParsedGraphForCommand, hasParseDiagnostics } from '../../parsed-document-helper.js';
+import {
+	assertJsonLdTransformationSafe,
+	countJsonComments,
+	JsonLdTransformationSafetyError,
+} from './jsonld-transformation-verifier.js';
 
 export class JsonLdDifferentModesCommand {
 	constructor(
@@ -24,20 +29,34 @@ export class JsonLdDifferentModesCommand {
 	public async execute(args: { uri: string; mode: string }): Promise<void> {
 		try {
 		const { uri } = args;
+			const doc = this.documents.get(uri);
+			if (!doc) {return;}
 		const parsed = await getParsedGraphForCommand(this.dataManager, this.documents, uri) as JsonldParsedGraph | undefined;
 		if (!parsed) {
 			this.connection.console.error(`[JSON-LD] Could not process because no parsed JSON-LD data is available for ${uri}`);
 			return;
 		}
+			if (hasParseDiagnostics(parsed)) {
+				this.connection.console.error(`[JSON-LD] Could not process because the document has parse errors: ${uri}`);
+				return;
+			}
 
-		const doc = this.documents.get(uri);
-		if (!doc) return;
 		if (doc.languageId !== 'jsonld') {
 			this.connection.window.showWarningMessage('JSON-LD processing commands require a JSON-LD document.');
 			return;
 		}
 
 		const text = doc.getText();
+			const commentCount = countJsonComments(text);
+			if (commentCount > 0) {
+				const proceedTitle = 'Transform and remove comments';
+				const choice = await this.connection.window.showWarningMessage(
+					`This document contains ${commentCount} JSON comment${commentCount === 1 ? '' : 's'}. JSON-LD transformation cannot preserve comments.`,
+					{ title: proceedTitle },
+					{ title: 'Cancel' },
+				);
+				if (choice?.title !== proceedTitle) {return;}
+			}
 		const inputJson = parse(text, [], { allowTrailingComma: true, disallowComments: false });
 
 		const mode = (args.mode || '').toLowerCase();
@@ -77,14 +96,25 @@ export class JsonLdDifferentModesCommand {
 			}
 		}
 
+			const outputJson = JSON.parse(formattedText);
+			await assertJsonLdTransformationSafe(inputJson, outputJson, this.connection, documentLoader);
+			if (this.documents.get(uri)?.version !== doc.version) {
+				this.connection.window.showWarningMessage('JSON-LD transformation was cancelled because the document changed during processing.');
+				return;
+			}
+
 		const fullRange = fullDocumentRange(doc);
 
 		await this.connection.workspace.applyEdit({
 			changes: { [uri]: [TextEdit.replace(fullRange, formattedText)] }
 		});
 
-		} catch (error: any) {
-			console.error(`[JSON-LD Formatting] Failed: ${error.message || String(error)}`);
+			} catch (error: any) {
+				if (error instanceof JsonLdTransformationSafetyError) {
+					this.connection.window.showWarningMessage(error.message);
+				}
+				this.connection.console.error(`[JSON-LD Formatting] Failed: ${error.message || String(error)}`);
+				console.error(`[JSON-LD Formatting] Failed: ${error.message || String(error)}`);
 			return;
 		}
 	}
@@ -106,21 +136,21 @@ function iriNamespace(iri: string): string {
 	const reg = registry.getAll();
 	const nsToPrefix = new Map<string, string>();
 	for (const r of reg) {
-		if (!nsToPrefix.has(r.iri)) nsToPrefix.set(r.iri, r.prefix);
+		if (!nsToPrefix.has(r.iri)) {nsToPrefix.set(r.iri, r.prefix);}
 	}
 
 	const entries: [string, string][] = [];
 	if (parsed.contextMap) {
 		if (parsed.contextMap instanceof Map) {
-		for (const [term, iri] of parsed.contextMap.entries()) entries.push([term, iri]);
+		for (const [term, iri] of parsed.contextMap.entries()) {entries.push([term, iri]);}
 		} else {
-		for (const term of Object.keys(parsed.contextMap)) entries.push([term, (parsed.contextMap as any)[term]]);
+		for (const term of Object.keys(parsed.contextMap)) {entries.push([term, (parsed.contextMap as any)[term]]);}
 		}
 	}
 
 	const seenNs = new Set<string>();
 	for (const [, iri] of entries) {
-		if (typeof iri !== 'string') continue;
+		if (typeof iri !== 'string') {continue;}
 		seenNs.add(iriNamespace(iri));
 	}
 

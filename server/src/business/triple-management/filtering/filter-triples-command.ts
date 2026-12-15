@@ -30,7 +30,14 @@ export class FilterTriplesCommand {
 				objectFilters = [] 
 			} = args;
 
-			const typeofuri = uri.toLowerCase().endsWith(".ttl") ? "turtle" : uri.toLowerCase().endsWith(".jsonld") ? "jsonld" : "unknown";
+			const languageId = this.documents?.get(uri)?.languageId;
+			const typeofuri = languageId === 'turtle' || languageId === 'jsonld'
+				? languageId
+				: uri.toLowerCase().endsWith('.ttl')
+					? 'turtle'
+					: uri.toLowerCase().endsWith('.jsonld')
+						? 'jsonld'
+						: 'unknown';
 			if (typeofuri === "unknown") {
 				return "";
 			}
@@ -58,12 +65,6 @@ export class FilterTriplesCommand {
 			}
 			
 	
-			for (const [pfx, ns] of Object.entries(mergedPrefixes)) {
-				if (!ns.endsWith('/') && !ns.endsWith('#')) {
-					mergedPrefixes[pfx] = ns + '/';
-				}
-			}
-
 			const filteredQuads = FilterQuads.apply(
 				parsed.quads,
 				subjectFilters,
